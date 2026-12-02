@@ -7,6 +7,12 @@ from urllib.parse import urlparse
 # ==========================================
 # 1. CẤU HÌNH TRANG & API KEY
 # ==========================================
+st.set_page_config(
+    page_title="BookLens - Tra cứu Sách bằng Hình ảnh",
+    page_icon="📚",
+    layout="wide",
+    initial_sidebar_state="expanded"
+)
 
 GEMINI_API_KEY = st.secrets["GEMINI_API_KEY"]
 TAVILY_API_KEY = st.secrets["TAVILY_API_KEY"]
@@ -27,9 +33,6 @@ st.markdown("""
 # 2. THANH BÊN (SIDEBAR) - HƯỚNG DẪN & THÔNG TIN
 # ==========================================
 with st.sidebar:
-    st.image("https://cdn-icons-png.flaticon.com/512/2232/2232688.png", width=80)
-    st.title("BookLens AI")
-    st.caption("Hệ thống nhận diện bìa sách & tra cứu thông tin văn học tự động.")
     
     st.divider()
     st.subheader("📌 Quy trình 3 bước:")
