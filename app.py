@@ -92,6 +92,9 @@ def xu_ly_anh_va_loc_tu_khoa(file_anh):
     except Exception as e:
         return {"van_ban_tho": f"Lỗi xử lý dữ liệu: {str(e)}", "tu_khoa_chinh": ""}
 
+from urllib.parse import urlparse
+
+# 1. Sửa lại hàm tìm kiếm để lấy tóm tắt ngắn gọn
 def tim_kiem_thong_tin_sach(tu_khoa, muc_dich):
     url = "https://api.tavily.com/search"
     tu_khoa_sach = tu_khoa if any(w in tu_khoa.lower() for w in ["sách", "văn học", "tiểu thuyết"]) else f"sách {tu_khoa}"
@@ -100,12 +103,38 @@ def tim_kiem_thong_tin_sach(tu_khoa, muc_dich):
     payload = {
         "api_key": TAVILY_API_KEY,
         "query": cau_truy_van,
-        "search_depth": "advanced",
+        "search_depth": "basic", # Dùng basic để đoạn tóm tắt ngắn gọn, không bị dài dòng
         "max_results": 5,
         "exclude_domains": ["tiktok.com", "facebook.com", "youtube.com", "instagram.com"]
     }
     response = requests.post(url, json=payload)
     return response.json().get("results", [])
+
+# 2. Thay thế đoạn hiển thị bên trong "with tab1:" bằng đoạn code này:
+            with tab1:
+                if tu_khoa:
+                    st.success(f"**Tác phẩm được nhận diện:** {tu_khoa}")
+                    if danh_sach_ket_qua:
+                        for item in danh_sach_ket_qua:
+                            # Lấy tên miền ngắn gọn (ví dụ: wikipedia.org) thay vì hiện cả link dài
+                            ten_mien = urlparse(item['url']).netloc.replace("www.", "")
+                            
+                            # Cắt ngắn mô tả xuống 180 ký tự cho gọn mắt
+                            noi_dung_day_du = item.get('content', '').strip()
+                            tom_tat_ngan = noi_dung_day_du[:180] + "..." if len(noi_dung_day_du) > 180 else noi_dung_day_du
+                            
+                            with st.container(border=True):
+                                st.markdown(f"**[{item['title']}]({item['url']})** · `{ten_mien}`")
+                                st.write(tom_tat_ngan)
+                                
+                                # Nếu nội dung dài hơn 180 ký tự thì ẩn bớt vào nút bấm mở rộng
+                                if len(noi_dung_day_du) > 180:
+                                    with st.expander("Xem thêm trích đoạn"):
+                                        st.write(noi_dung_day_du)
+                    else:
+                        st.warning("Chưa tìm thấy bài viết phù hợp. Bạn có thể sang tab bên cạnh để chỉnh sửa lại từ khóa.")
+                else:
+                    st.error("Không nhận diện được tên sách từ ảnh này. Vui lòng thử ảnh rõ nét hơn.")
 
 # ==========================================
 # 4. GIAO DIỆN CHÍNH (MAIN UI)
