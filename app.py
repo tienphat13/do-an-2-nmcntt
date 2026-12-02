@@ -7,13 +7,6 @@ from urllib.parse import urlparse
 # ==========================================
 # 1. CẤU HÌNH TRANG & API KEY
 # ==========================================
-st.set_page_config(
-    page_title="BookLens - Tra cứu Sách bằng Hình ảnh",
-    page_icon="📚",
-    layout="wide",
-    initial_sidebar_state="expanded"
-)
-
 
 GEMINI_API_KEY = st.secrets["GEMINI_API_KEY"]
 TAVILY_API_KEY = st.secrets["TAVILY_API_KEY"]
