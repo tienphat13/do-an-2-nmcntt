@@ -13,9 +13,8 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-try:
-    OCR_API_KEY = st.secrets["OCR_API_KEY"]
-    TAVILY_API_KEY = st.secrets["TAVILY_API_KEY"]
+OCR_API_KEY = st.secrets["OCR_API_KEY"]
+TAVILY_API_KEY = st.secrets["TAVILY_API_KEY"]
 # CSS đồng nhất cỡ chữ và giao diện thẻ
 st.markdown("""
     <style>
