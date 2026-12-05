@@ -1,24 +1,22 @@
 import streamlit as st
 import requests
-import base64
-import json
 import re
+import yake
 from urllib.parse import urlparse
 
 # ==========================================
-# 1. CẤU HÌNH TRANG & API KEY
+# 1. CẤU HÌNH TRANG & API KEY (KHÔNG DÙNG AI)
 # ==========================================
 st.set_page_config(
-    page_title="BookLens - Tra cứu Sách bằng Hình ảnh",
+    page_title="BookLens - Tra cứu Sách bằng OCR & Thuật toán",
     layout="wide",
     initial_sidebar_state="expanded"
 )
 
-GEMINI_API_KEY = st.secrets["GEMINI_API_KEY"]
-TAVILY_API_KEY = st.secrets["TAVILY_API_KEY"]
-
-
-# CSS đồng nhất cỡ chữ, phông chữ và bo góc nút bấm
+try:
+    OCR_API_KEY = st.secrets["OCR_API_KEY"]
+    TAVILY_API_KEY = st.secrets["TAVILY_API_KEY"]
+# CSS đồng nhất cỡ chữ và giao diện thẻ
 st.markdown("""
     <style>
     .stButton>button {
@@ -47,70 +45,106 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 # ==========================================
-# 2. THANH BÊN (SIDEBAR) - HƯỚNG DẪN & THÔNG TIN
+# 2. THANH BÊN (SIDEBAR) - HƯỚNG DẪN
 # ==========================================
 with st.sidebar:
-    st.caption("Hệ thống nhận diện bìa sách & tra cứu thông tin văn học tự động.")
+    st.image("https://cdn-icons-png.flaticon.com/512/2232/2232688.png", width=80)
+    st.title("BookLens Classic")
+    st.caption("Hệ thống nhận diện bìa sách bằng OCR & thuật toán thống kê từ khóa (Non-AI).")
     
     st.divider()
-    st.subheader("Quy trình 3 bước:")
+    st.subheader("📌 Quy trình 3 bước:")
     st.markdown("""
-    1. **Tải ảnh lên:** Chọn ảnh chụp bìa sách hoặc trang trích dẫn.
-    2. **Chọn nhu cầu:** Chọn loại thông tin muốn tìm (Tóm tắt, Review, Tác giả...).
-    3. **Khám phá:** Hệ thống tự đọc chữ, lọc nhiễu và trả về kết quả đồng nhất, chính xác.
+    1. **OCR.space:** Quét và trích xuất văn bản thô từ ảnh.
+    2. **Regex + YAKE:** Loại bỏ từ nhiễu (NXB, giá bìa...) và chấm điểm từ khóa chính.
+    3. **Search API:** Tra cứu thông tin sách & văn học từ từ khóa đã lọc.
     """)
+    
+    st.divider()
+    st.info("💡 **Mẹo:** Ảnh chụp thẳng góc, đủ sáng và dung lượng dưới 1MB sẽ cho kết quả OCR chính xác nhất.")
+
 # ==========================================
-# 3. CÁC HÀM XỬ LÝ LÕI
+# 3. CÁC HÀM XỬ LÝ LÕI (100% NON-AI)
 # ==========================================
 def lam_sach_van_ban(van_ban):
-    """Loại bỏ các ký tự Markdown (#, *, _) và khoảng trắng thừa để chữ đồng nhất kích thước"""
+    """Xóa ký tự Markdown thừa để đồng nhất cỡ chữ hiển thị"""
     if not van_ban:
         return ""
-    # Xóa các dấu #, *, _, ~, > ở đầu dòng hoặc trong văn bản
     sach = re.sub(r'[#*`_~>]', '', van_ban)
-    # Gộp nhiều dấu xuống dòng hoặc khoảng trắng thành 1 dấu cách
-    sach = re.sub(r'\s+', ' ', sach).strip()
-    return sach
+    return re.sub(r'\s+', ' ', sach).strip()
 
-def xu_ly_anh_va_loc_tu_khoa(file_anh):
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key={GEMINI_API_KEY}"
-    anh_base64 = base64.b64encode(file_anh.getvalue()).decode("utf-8")
-    
-    cau_lenh = """
-    Bạn là chuyên gia phân tích dữ liệu Sách và Văn học. Hãy thực hiện 2 nhiệm vụ sau với bức ảnh này:
-    1. OCR: Đọc và chép lại toàn bộ văn bản xuất hiện trên ảnh.
-    2. Lọc từ khóa chuyên biệt cho Sách & Văn học: Rút trích ra TÊN SÁCH và TÊN TÁC GIẢ (nếu có trên ảnh), tạo thành 1 cụm từ khóa tìm kiếm chuẩn xác nhất về cuốn sách này (ví dụ: 'Sách Đàn ông sao Hỏa đàn bà sao Kim John Gray'). 
-    Loại bỏ hoàn toàn từ gây nhiễu (nhà xuất bản, giá tiền, số tái bản, mã vạch, khẩu hiệu quảng cáo).
-
-    Trả về định dạng JSON chính xác (không kèm markdown):
-    {"van_ban_tho": "toàn bộ chữ đọc được", "tu_khoa_chinh": "từ khóa chính đã gắn ngữ cảnh sách"}
-    """
-    
+# Công cụ 1: OCR.space đọc chữ từ ảnh
+def doc_chu_ocr_space(file_anh):
+    url = "https://api.ocr.space/parse/image"
     payload = {
-        "contents": [{
-            "parts": [
-                {"text": cau_lenh},
-                {"inline_data": {"mime_type": file_anh.type, "data": anh_base64}}
-            ]
-        }],
-        "generationConfig": {"responseMimeType": "application/json"}
+        "apikey": OCR_API_KEY,
+        "language": "vnm", # Hỗ trợ tiếng Việt
+        "isOverlayRequired": False,
+        "OCREngine": 2     # Engine 2 nhận diện chữ in trên bìa sách/poster tốt hơn
     }
-    
-    response = requests.post(url, json=payload)
-    du_lieu = response.json()
-    
-    if "error" in du_lieu:
-        return {"van_ban_tho": f"Lỗi API: {du_lieu['error'].get('message')}", "tu_khoa_chinh": ""}
-        
+    files = {"file": (file_anh.name, file_anh.getvalue(), file_anh.type)}
     try:
-        noi_dung_tra_ve = du_lieu["candidates"][0]["content"]["parts"][0]["text"]
-        return json.loads(noi_dung_tra_ve)
+        response = requests.post(url, data=payload, files=files, timeout=30)
+        ket_qua = response.json()
+        if ket_qua.get("IsErroredOnProcessing"):
+            loi = ket_qua.get("ErrorMessage", ["Lỗi xử lý ảnh"])
+            return f"LỖI OCR: {loi}"
+        if ket_qua.get("ParsedResults"):
+            return ket_qua["ParsedResults"][0]["ParsedText"].strip()
+        return ""
     except Exception as e:
-        return {"van_ban_tho": f"Lỗi xử lý dữ liệu: {str(e)}", "tu_khoa_chinh": ""}
+        return f"LỖI KẾT NỐI OCR: {str(e)}"
 
+# Công cụ 2: Bộ lọc từ khóa bằng Rule-based (Regex) + Thuật toán thống kê YAKE
+TU_NHIEU_SACH = [
+    "nhà xuất bản", "nxb", "tái bản", "lần xuất bản", "giá bìa", "giá:",
+    "vnd", "vnđ", "đồng", "mã vạch", "isbn", "công ty tnhh", "phát hành",
+    "bản quyền", "tặng kèm", "bookmark", "best seller", "bestseller",
+    "nhã nam", "kim đồng", "nxb trẻ", "văn học", "hội nhà văn", "alphabooks",
+    "first news", "trí việt", "đinh tị", "skybooks", "bloom books", "dịch giả",
+    "người dịch", "biên soạn", "sưu tầm", "in tại", "khổ sách"
+]
+
+def loc_tu_khoa_bang_tool(van_ban_tho: str) -> str:
+    if not van_ban_tho or not van_ban_tho.strip():
+        return ""
+
+    # Giai đoạn A: Lọc bỏ các dòng chứa từ nhiễu hoặc chỉ chứa số/giá tiền
+    cac_dong_sach = []
+    for dong in van_ban_tho.splitlines():
+        dong_clean = re.sub(r"\s+", " ", dong).strip()
+        if len(dong_clean) < 2:
+            continue
+
+        dong_lower = dong_clean.lower()
+        # Bỏ qua dòng chỉ toàn số, dấu câu hoặc ký hiệu tiền tệ
+        if re.fullmatch(r"[\d\s.,đ₫kK/-]+", dong_lower):
+            continue
+        # Bỏ qua dòng chứa từ khóa nhiễu của ngành xuất bản
+        if any(tu in dong_lower for tu in TU_NHIEU_SACH):
+            continue
+
+        cac_dong_sach.append(dong_clean)
+
+    van_ban_da_loc = " . ".join(cac_dong_sach) if cac_dong_sach else van_ban_tho
+
+    # Giai đoạn B: Dùng thuật toán thống kê YAKE trích xuất cụm từ quan trọng (n=3: tối đa 3 từ/cụm)
+    kw_extractor = yake.KeywordExtractor(lan="vi", n=4, dedupLim=0.7, top=2)
+    keywords = kw_extractor.extract_keywords(van_ban_da_loc)
+
+    # Lấy các cụm từ khóa có điểm số tốt nhất (YAKE xếp hạng từ thấp đến cao)
+    tu_khoa_yake = [kw.strip() for kw, _score in keywords if kw.strip()]
+
+    if tu_khoa_yake:
+        # Gộp tối đa 2 cụm từ nổi bật nhất (thường là Tên sách + Tên tác giả)
+        return " ".join(dict.fromkeys(tu_khoa_yake))
+
+    return cac_dong_sach[0] if cac_dong_sach else van_ban_tho.strip()
+
+# Công cụ 3: Tavily Search tìm kiếm thông tin sách
 def tim_kiem_thong_tin_sach(tu_khoa, muc_dich):
     url = "https://api.tavily.com/search"
-    tu_khoa_sach = tu_khoa if any(w in tu_khoa.lower() for w in ["sách", "văn học", "tiểu thuyết"]) else f"sách {tu_khoa}"
+    tu_khoa_sach = tu_khoa if "sách" in tu_khoa.lower() else f"sách {tu_khoa}"
     cau_truy_van = f"{tu_khoa_sach} - {muc_dich}"
     
     payload = {
@@ -126,17 +160,17 @@ def tim_kiem_thong_tin_sach(tu_khoa, muc_dich):
 # ==========================================
 # 4. GIAO DIỆN CHÍNH (MAIN UI)
 # ==========================================
-st.title("Trợ lý Tra cứu Sách & Văn học Thông minh")
-st.write("Biến hình ảnh bìa sách thành kho tàng thông tin chỉ với một cú chạm.")
+st.title("📚 Hệ thống Tra cứu Sách bằng OCR & Bộ lọc Thuật toán")
+st.write("Tải lên hình ảnh bìa sách để trích xuất văn bản, lọc nhiễu bằng thuật toán thống kê và tìm kiếm thông tin.")
 
 with st.container(border=True):
     uploaded_file = st.file_uploader(
-        "Kéo thả hoặc chọn ảnh bìa sách từ máy tính / điện thoại (JPG, JPEG, PNG)",
+        "📤 Chọn ảnh bìa sách (JPG, JPEG, PNG - dưới 1MB)",
         type=["jpg", "jpeg", "png"]
     )
 
 if uploaded_file is not None:
-    st.write("") 
+    st.write("")
     col_anh, col_noi_dung = st.columns([1, 2.2], gap="large")
     
     with col_anh:
@@ -146,7 +180,7 @@ if uploaded_file is not None:
     with col_noi_dung:
         with st.container(border=True):
             muc_dich_tim_kiem = st.selectbox(
-                "Bạn muốn tìm hiểu điều gì về cuốn sách này?",
+                "🎯 Chọn loại thông tin muốn tra cứu:",
                 [
                     "Tổng quan & Tóm tắt nội dung sách",
                     "Review & Đánh giá từ độc giả",
@@ -154,41 +188,46 @@ if uploaded_file is not None:
                     "Nhà xuất bản, Giá bán & Nơi mua sách"
                 ]
             )
-            
-            nut_tim_kiem = st.button("Quét chữ & Tìm kiếm ngay", type="primary", use_container_width=True)
+            nut_tim_kiem = st.button("🔍 Quét chữ & Tìm kiếm ngay", type="primary", use_container_width=True)
 
         if nut_tim_kiem:
-            with st.status("Đang phân tích hình ảnh và tra cứu dữ liệu...", expanded=True) as status:
-                st.write("Đang đọc chữ trên bìa sách (OCR)...")
-                ket_qua_ai = xu_ly_anh_va_loc_tu_khoa(uploaded_file)
-                van_ban_tho = ket_qua_ai.get("van_ban_tho", "")
-                tu_khoa = ket_qua_ai.get("tu_khoa_chinh", "")
+            with st.status("Đang xử lý dữ liệu qua 3 công cụ...", expanded=True) as status:
+                st.write("👁️ Bước 1: Đang đọc chữ trên ảnh bằng OCR.space...")
+                van_ban_tho = doc_chu_ocr_space(uploaded_file)
                 
+                tu_khoa = ""
                 danh_sach_ket_qua = []
-                if tu_khoa:
-                    st.write(f"Đã nhận diện tác phẩm: **{tu_khoa}**")
-                    st.write("Đang tìm kiếm tài liệu văn học liên quan...")
-                    danh_sach_ket_qua = tim_kiem_thong_tin_sach(tu_khoa, muc_dich_tim_kiem)
                 
-                status.update(label="Hoàn tất tra cứu!", state="complete", expanded=False)
+                if van_ban_tho and not van_ban_tho.startswith("LỖI"):
+                    st.write("⚙️ Bước 2: Đang lọc nhiễu bằng Regex & trích xuất từ khóa bằng YAKE...")
+                    tu_khoa = loc_tu_khoa_bang_tool(van_ban_tho)
+                    
+                    if tu_khoa:
+                        st.write(f"🌐 Bước 3: Đang tìm kiếm thông tin cho từ khóa: **{tu_khoa}**")
+                        danh_sach_ket_qua = tim_kiem_thong_tin_sach(tu_khoa, muc_dich_tim_kiem)
+                
+                status.update(label="Hoàn tất quy trình!", state="complete", expanded=False)
 
-            tab1, tab2 = st.tabs(["📖 Kết quả Tra cứu Sách", "⚙️ Chi tiết OCR & Bộ lọc Từ khóa"])
+            tab1, tab2 = st.tabs(["📖 Kết quả Tra cứu Sách", "⚙️ Chi tiết OCR & Bộ lọc YAKE"])
             
             with tab1:
-                if tu_khoa:
-                    st.success(f"**Tác phẩm được nhận diện:** {tu_khoa}")
+                if van_ban_tho.startswith("LỖI"):
+                    st.error(van_ban_tho)
+                elif tu_khoa:
+                    # Cho phép người dùng tinh chỉnh lại từ khóa nếu YAKE bắt dính từ phụ
+                    tu_khoa_hieu_chinh = st.text_input("Từ khóa tìm kiếm (có thể sửa lại nếu cần):", value=tu_khoa)
+                    
                     if danh_sach_ket_qua:
                         for item in danh_sach_ket_qua:
                             ten_mien = urlparse(item['url']).netloc.replace("www.", "")
                             tieu_de_sach = lam_sach_van_ban(item.get('title', ''))
                             noi_dung_sach = lam_sach_van_ban(item.get('content', ''))
-                            
                             tom_tat_ngan = noi_dung_sach[:180] + "..." if len(noi_dung_sach) > 180 else noi_dung_sach
                             
                             with st.container(border=True):
                                 st.markdown(f"""
                                     <div class="result-title"><a href="{item['url']}" target="_blank" style="text-decoration: none;">{tieu_de_sach}</a></div>
-                                    <div class="result-domain">{ten_mien}</div>
+                                    <div class="result-domain">🌐 {ten_mien}</div>
                                     <p class="result-snippet">{tom_tat_ngan}</p>
                                 """, unsafe_allow_html=True)
                                 
@@ -196,16 +235,16 @@ if uploaded_file is not None:
                                     with st.expander("Xem thêm trích đoạn"):
                                         st.markdown(f'<p class="result-snippet">{noi_dung_sach}</p>', unsafe_allow_html=True)
                     else:
-                        st.warning("Chưa tìm thấy bài viết phù hợp. Bạn có thể sang tab bên cạnh để kiểm tra lại từ khóa.")
+                        st.warning("Không tìm thấy bài viết phù hợp. Hãy thử rút gọn từ khóa ở ô phía trên.")
                 else:
-                    st.error("Không nhận diện được tên sách từ ảnh này. Vui lòng thử ảnh rõ nét hơn.")
+                    st.error("Không đọc được chữ từ ảnh này. Vui lòng thử ảnh rõ nét hơn.")
 
             with tab2:
-                st.markdown("**1. Toàn bộ văn bản thô quét được (Bao gồm cả từ gây nhiễu):**")
+                st.markdown("**1. Văn bản thô từ OCR.space:**")
                 st.text_area("Văn bản OCR:", value=van_ban_tho, height=120, label_visibility="collapsed")
                 
-                st.markdown("**2. Từ khóa chính sau khi AI loại bỏ nhiễu:**")
+                st.markdown("**2. Từ khóa trích xuất bằng Regex + YAKE (Không AI):**")
                 st.code(tu_khoa, language="text")
-                st.caption("Hệ thống đã tự động lược bỏ tên nhà xuất bản, giá bìa và các thông tin phụ để tối ưu kết quả tìm kiếm.")
+                st.caption("Thuật toán đã tự động loại bỏ các dòng chứa tên nhà xuất bản, giá tiền, mã vạch và xếp hạng cụm từ nổi bật.")
 else:
-    st.info("Hãy tải lên một bức ảnh bìa sách ở khung phía trên để bắt đầu trải nghiệm!")
+    st.info("👆 Hãy tải lên một bức ảnh bìa sách để kiểm thử hệ thống!")
